@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // 常用键码
 enum Key {
