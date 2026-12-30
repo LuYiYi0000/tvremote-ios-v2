@@ -9,8 +9,14 @@ struct LanDevice: Identifiable, Equatable {
     var port: Int = 8765
     var caps: [String] = []
     var ports: [Int] = []
+    var online: Bool = false
 
     var id: String { ip }
+
+    /// 名字按 MAC 绑，没 MAC 才退回 IP（同安卓 Device.key()）
+    var key: String { mac.isEmpty ? "ip:\(ip)" : "mac:\(mac.uppercased())" }
+
+    var macText: String { mac.isEmpty ? "未上报" : mac.uppercased() }
 
     var typeIcon: String {
         switch type {
@@ -119,6 +125,7 @@ enum Lan {
         device.port = (object["port"] as? Int) ?? 8765
         device.mac = ((object["mac"] as? String) ?? "").uppercased()
         device.caps = (object["caps"] as? [String]) ?? []
+        device.online = true
         return device
     }
 
@@ -166,6 +173,7 @@ struct AgentInfo {
     var mac: String = ""
     var ok: Bool = false
     var overlay: Bool = false
+    var type: String = ""
 }
 
 struct AgentApp: Identifiable, Equatable {
@@ -189,6 +197,7 @@ enum Agent {
         info.model = (object["model"] as? String) ?? ""
         info.mac = (object["mac"] as? String) ?? ""
         info.ver = (object["ver"] as? Int) ?? 0
+        info.type = (object["type"] as? String) ?? ""
         return info
     }
 
@@ -225,3 +234,4 @@ enum Agent {
         return text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("ok")
     }
 }
+

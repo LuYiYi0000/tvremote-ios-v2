@@ -1,327 +1,360 @@
 import SwiftUI
 import UIKit
 
-// 常用键码
+// 键码（同安卓 TvRemoteClient 的常量）
 enum Key {
     static let up = 19, down = 20, left = 21, right = 22, ok = 23
     static let back = 4, home = 3, menu = 82
     static let volUp = 24, volDown = 25, mute = 91, power = 26
     static let playPause = 85, rewind = 89, forward = 90
+    static let sleep = 223
 }
 
+@MainActor
 struct RootView: View {
     @StateObject private var store = TVStore()
-    @State private var showLogs = false
-    @Namespace private var navNamespace
+    @StateObject private var theme = AppTheme()
+    @Namespace private var navSpace
 
     var body: some View {
         ZStack {
-            Background()
+            AppBackground(theme: theme)
+
             VStack(spacing: 0) {
                 header
-                Group {
-                    switch store.tab {
-                    case 0: RemotePage(store: store)
-                    case 1: AppsPage(store: store)
-                    case 2: DevicesPage(store: store)
-                    default: SettingsPage(store: store, showLogs: $showLogs)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                bottomNav
+                pageArea
+                navBar
             }
+
             if let toast = store.toast {
                 VStack {
                     Spacer()
                     Text(toast)
                         .font(.system(size: 13, weight: .medium))
+                        .foregroundColor(theme.text)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 10)
-                        .background(.ultraThinMaterial, in: Capsule())
-                        .padding(.bottom, 108)
+                        .background(Capsule().fill(Color(hex: 0x101620).opacity(0.92)))
+                        .overlay(Capsule().strokeBorder(glassW(0.18), lineWidth: 1))
+                        .padding(.bottom, 110)
                 }
                 .transition(.opacity)
                 .allowsHitTesting(false)
             }
+
+            DialogLayer(store: store)
         }
+        .environmentObject(theme)
         .preferredColorScheme(.dark)
         .onAppear { store.bootstrap() }
-        .sheet(isPresented: $store.codePrompt) { CodeSheet(store: store) }
-        .sheet(isPresented: $store.textPrompt) { TextSheet(store: store) }
-        .sheet(isPresented: $showLogs) { LogSheet(store: store) }
     }
 
+    // 顶栏：左「遥控器 + 设备名」，右状态胶囊（点开选设备）
     private var header: some View {
-        HStack(spacing: 10) {
+        HStack(alignment: .center, spacing: 10) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("遥控器")
+                    .font(.system(size: 26, weight: .bold))
+                    .kerning(0.5)
+                    .foregroundColor(theme.font)
+                Text(store.deviceName)
+                    .font(.system(size: 11))
+                    .foregroundColor(theme.faint)
+                    .lineLimit(1)
+            }
+
+            Spacer(minLength: 8)
+
             Button {
-                withAnimation(.easeInOut(duration: 0.2)) { store.tab = 2 }
+                store.openPicker()
             } label: {
-                HStack(spacing: 8) {
-                    Image(systemName: store.selected?.typeIcon ?? "tv")
-                        .font(.system(size: 13, weight: .semibold))
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(store.selected?.title ?? "未连接 · 点这里选设备")
-                            .font(.system(size: 14, weight: .semibold))
-                            .lineLimit(1)
-                        Text(store.statusText)
-                            .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.5))
-                    }
+                HStack(spacing: 6) {
+                    Text(store.statusText)
+                        .font(.system(size: 12))
+                        .foregroundColor(Color(hex: 0xD8E1F0).blended(with: theme.font))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.75)
                     Image(systemName: "chevron.down")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundColor(.white.opacity(0.4))
+                        .font(.system(size: 11, weight: .bold))
+                        .foregroundColor(Color(hex: 0x9BA7BC))
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(
-                    Capsule().stroke(store.statusReady ? Color.green.opacity(0.5) : Color.white.opacity(0.08), lineWidth: 1)
-                )
+                .padding(.horizontal, 14)
+                .frame(height: 34)
+                .frame(maxWidth: 190)
+                .background(LightPill())
             }
-            .buttonStyle(.plain)
-
-            Spacer()
-
-            Button {
-                store.reconnect()
-            } label: {
-                Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 14, weight: .semibold))
-                    .padding(9)
-                    .background(.ultraThinMaterial, in: Circle())
-            }
-            .buttonStyle(.plain)
+            .buttonStyle(SoftPress())
         }
         .padding(.horizontal, 16)
-        .padding(.top, 6)
-        .padding(.bottom, 10)
+        .padding(.top, 8)
+        .padding(.bottom, 12)
     }
 
-    private var bottomNav: some View {
-        HStack(spacing: 4) {
-            navItem(0, "遥控", "av.remote")
+    @ViewBuilder
+    private var pageArea: some View {
+        Group {
+            switch store.tab {
+            case 0: RemotePage(store: store)
+            case 1: AppsPage(store: store)
+            case 2: DevicesPage(store: store)
+            default: SettingsPage(store: store)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .transition(.opacity)
+        .animation(.easeOut(duration: 0.2), value: store.tab)
+    }
+
+    // 底部导航：66 高底板 + 会滑动的选中药丸
+    private var navBar: some View {
+        HStack(spacing: 0) {
+            navItem(0, "遥控器", "av.remote")
             navItem(1, "应用", "square.grid.2x2")
             navItem(2, "设备", "tv")
             navItem(3, "设置", "gearshape")
         }
-        .padding(6)
-        .background(.ultraThinMaterial, in: Capsule())
-        .overlay(Capsule().stroke(Color.white.opacity(0.08), lineWidth: 1))
-        .padding(.horizontal, 22)
-        .padding(.bottom, 12)
+        .padding(8)
+        .frame(height: 66)
+        .background(NavBackground())
+        .padding(.horizontal, 12)
+        .padding(.bottom, 10)
     }
 
     private func navItem(_ index: Int, _ title: String, _ icon: String) -> some View {
         Button {
-            withAnimation(.easeInOut(duration: 0.22)) { store.tab = index }
-            if index == 1 { store.loadApps() }
-            if index == 2 { store.scanDevices() }
+            withAnimation(.spring(response: 0.32, dampingFraction: 0.82)) {
+                store.go(index)
+            }
         } label: {
             VStack(spacing: 3) {
                 Image(systemName: icon)
-                    .font(.system(size: 16, weight: .semibold))
+                    .font(.system(size: 21, weight: .medium))
                 Text(title)
-                    .font(.system(size: 10, weight: .medium))
+                    .font(.system(size: 11))
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .foregroundColor(store.tab == index ? .white : Color(hex: 0x9BA7BC))
             .background {
                 if store.tab == index {
-                    Capsule()
-                        .fill(Color.white.opacity(0.14))
-                        .matchedGeometryEffect(id: "navPill", in: navNamespace)
+                    Capsule(style: .continuous)
+                        .fill(LinearGradient(colors: [glassW(0.28), glassW(0.18), glassW(0.13)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .overlay(Capsule(style: .continuous).strokeBorder(glassW(0.35), lineWidth: 1))
+                        .matchedGeometryEffect(id: "navSel", in: navSpace)
+                        .padding(.horizontal, 4)
                 }
             }
-            .foregroundColor(store.tab == index ? .white : .white.opacity(0.45))
+            .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
-    }
-}
-
-struct Background: View {
-    @State private var breathe = false
-
-    var body: some View {
-        ZStack {
-            Color.black
-            Circle()
-                .fill(RadialGradient(colors: [Color.blue.opacity(0.42), .clear],
-                                     center: .center, startRadius: 4, endRadius: 300))
-                .frame(width: 560, height: 560)
-                .offset(x: -140, y: -300)
-                .blur(radius: 60)
-                .scaleEffect(breathe ? 1.1 : 0.9)
-            Circle()
-                .fill(RadialGradient(colors: [Color.purple.opacity(0.38), .clear],
-                                     center: .center, startRadius: 4, endRadius: 280))
-                .frame(width: 520, height: 520)
-                .offset(x: 150, y: 320)
-                .blur(radius: 70)
-                .scaleEffect(breathe ? 0.92 : 1.08)
-        }
-        .animation(.easeInOut(duration: 6).repeatForever(autoreverses: true), value: breathe)
-        .onAppear { breathe = true }
-        .ignoresSafeArea()
+        .buttonStyle(SoftPress())
     }
 }
 
 // MARK: - 第 1 页：遥控
 
 struct RemotePage: View {
+    @EnvironmentObject var theme: AppTheme
     @ObservedObject var store: TVStore
 
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 4)
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 18) {
+                DPad(store: store)
 
-            VStack(spacing: 8) {
-                CircleKey(icon: "chevron.up", size: 72) { store.sendKey(Key.up, label: "上") }
-                HStack(spacing: 8) {
-                    CircleKey(icon: "chevron.left", size: 72) { store.sendKey(Key.left, label: "左") }
-                    CircleKey(icon: "circle.fill", size: 90, primary: true) { store.sendKey(Key.ok, label: "确定") }
-                    CircleKey(icon: "chevron.right", size: 72) { store.sendKey(Key.right, label: "右") }
+                HStack(spacing: 14) {
+                    MiniCircle(icon: "arrow.clockwise") { store.reconnect() }
+                    MiniCircle(icon: "keyboard") { store.openText() }
                 }
-                CircleKey(icon: "chevron.down", size: 72) { store.sendKey(Key.down, label: "下") }
+
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        WideKey(title: "返回") { store.sendKey(Key.back, label: "返回") }
+                        WideKey(title: "主页") { store.sendKey(Key.home, label: "主页") }
+                    }
+                    HStack(spacing: 8) {
+                        WideKey(title: "音量−") { store.sendKey(Key.volDown, label: "音量-") }
+                        WideKey(title: "静音") { store.sendKey(Key.mute, label: "静音") }
+                        WideKey(title: "音量＋") { store.sendKey(Key.volUp, label: "音量+") }
+                    }
+                }
+                .padding(.top, 2)
             }
-
-            Spacer(minLength: 12)
-
-            HStack(spacing: 16) {
-                RoundKey(title: "返回", icon: "arrow.uturn.backward") { store.sendKey(Key.back, label: "返回") }
-                RoundKey(title: "主页", icon: "house") { store.sendKey(Key.home, label: "主页") }
-                RoundKey(title: "菜单", icon: "line.3.horizontal") { store.sendKey(Key.menu, label: "菜单") }
-                RoundKey(title: "文字", icon: "keyboard") { store.textPrompt = true }
-            }
-
-            HStack(spacing: 16) {
-                RoundKey(title: "音量-", icon: "speaker.minus") { store.sendKey(Key.volDown, label: "音量-") }
-                RoundKey(title: "静音", icon: "speaker.slash") { store.sendKey(Key.mute, label: "静音") }
-                RoundKey(title: "音量+", icon: "speaker.plus") { store.sendKey(Key.volUp, label: "音量+") }
-                RoundKey(title: "播放", icon: "playpause") { store.sendKey(Key.playPause, label: "播放/暂停") }
-            }
-            .padding(.top, 12)
-
-            Spacer(minLength: 8)
+            .padding(.horizontal, 22)
+            .padding(.top, 6)
+            .padding(.bottom, 26)
         }
-        .padding(.horizontal, 16)
+        .scrollBounceBehavior(.basedOnSize)
     }
 }
 
-struct CircleKey: View {
+struct DPad: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
+    private let size: CGFloat = 246
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(LinearGradient(colors: [glassW(0.22), glassW(0.10), glassW(0.04)],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+            Circle().strokeBorder(LinearGradient(colors: [glassW(0.28), glassW(0.06), .clear],
+                                                 startPoint: .top, endPoint: .bottom), lineWidth: 1)
+            Circle().strokeBorder(glassW(0.10), lineWidth: 1).padding(2)
+
+            arrow("chevron.up", code: Key.up, label: "上", dx: 0, dy: -(size / 2 - 38))
+            arrow("chevron.down", code: Key.down, label: "下", dx: 0, dy: size / 2 - 38)
+            arrow("chevron.left", code: Key.left, label: "左", dx: -(size / 2 - 38), dy: 0)
+            arrow("chevron.right", code: Key.right, label: "右", dx: size / 2 - 38, dy: 0)
+
+            Button {
+                store.sendKey(Key.ok, label: "确定")
+            } label: {
+                ZStack {
+                    Circle().fill(LinearGradient(colors: [glassW(0.33), glassW(0.18), glassW(0.10)],
+                                                 startPoint: .top, endPoint: .bottom))
+                    Circle().strokeBorder(glassW(0.30), lineWidth: 1)
+                    Circle().stroke(LinearGradient(colors: [glassW(0.20), .clear], startPoint: .top, endPoint: .center),
+                                    lineWidth: 1)
+                        .padding(3)
+                    Circle()
+                        .fill(glassW(0.05))
+                        .frame(width: 52, height: 52)
+                }
+                .frame(width: 104, height: 104)
+                .contentShape(Circle())
+            }
+            .buttonStyle(SoftPress())
+        }
+        .frame(width: size, height: size)
+    }
+
+    private func arrow(_ icon: String, code: Int, label: String, dx: CGFloat, dy: CGFloat) -> some View {
+        Button {
+            store.sendKey(code, label: label)
+        } label: {
+            Image(systemName: icon)
+                .font(.system(size: 24, weight: .semibold))
+                .foregroundColor(theme.text)
+                .frame(width: 52, height: 52)
+                .contentShape(Circle())
+        }
+        .buttonStyle(SoftPress())
+        .offset(x: dx, y: dy)
+    }
+}
+
+struct MiniCircle: View {
+    @EnvironmentObject var theme: AppTheme
     let icon: String
-    let size: CGFloat
-    var primary: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
             ZStack {
-                Circle()
-                    .fill(primary
-                          ? AnyShapeStyle(LinearGradient(colors: [.blue.opacity(0.9), .purple.opacity(0.9)],
-                                                         startPoint: .topLeading, endPoint: .bottomTrailing))
-                          : AnyShapeStyle(.ultraThinMaterial))
-                    .overlay(Circle().stroke(Color.white.opacity(0.12), lineWidth: 0.8))
+                Circle().fill(LinearGradient(colors: [glassW(0.20), glassW(0.08)],
+                                             startPoint: .top, endPoint: .bottom))
+                Circle().strokeBorder(glassW(0.24), lineWidth: 1)
                 Image(systemName: icon)
-                    .font(.system(size: primary ? 26 : 22, weight: .semibold))
-                    .foregroundColor(.white.opacity(primary ? 0.95 : 0.85))
+                    .font(.system(size: 18, weight: .medium))
+                    .foregroundColor(theme.text)
             }
-            .frame(width: size, height: size)
+            .frame(width: 46, height: 46)
+            .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SoftPress())
     }
 }
 
-struct RoundKey: View {
+struct WideKey: View {
+    @EnvironmentObject var theme: AppTheme
     let title: String
-    let icon: String
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 17, weight: .medium))
-                Text(title)
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.5))
-            }
-            .frame(width: 66, height: 66)
-            .background(.ultraThinMaterial, in: Circle())
-            .overlay(Circle().stroke(Color.white.opacity(0.1), lineWidth: 0.8))
-            .foregroundColor(.white.opacity(0.9))
+            Text(title)
+                .font(.system(size: 14, weight: .medium))
+                .foregroundColor(theme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 60)
+                .background(LightPill())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SoftPress())
     }
 }
 
-// MARK: - 第 2 页：电视应用
+// MARK: - 第 2 页：应用
 
 struct AppsPage: View {
+    @EnvironmentObject var theme: AppTheme
     @ObservedObject var store: TVStore
-    private let columns = [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())]
+    private let columns = [GridItem(.flexible(), spacing: 10),
+                           GridItem(.flexible(), spacing: 10),
+                           GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(store.selected.map { "\($0.title) 的应用" } ?? "未连接设备")
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundColor(.white.opacity(0.6))
+                Text("应用")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(theme.font)
                 Spacer()
                 Button {
+                    store.toastNow("正在刷新…")
                     store.loadApps()
                 } label: {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                        Text("刷新")
-                    }
-                    .font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                    .background(.ultraThinMaterial, in: Capsule())
+                    Text("刷新")
+                        .font(.system(size: 13))
+                        .foregroundColor(theme.text)
+                        .padding(.horizontal, 16)
+                        .frame(height: 36)
+                        .background(LightPill())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(SoftPress())
             }
-            .padding(.horizontal, 16)
 
-            if store.appsLoading {
-                Spacer()
-                ProgressView().tint(.white)
-                Text("正在读取设备上的应用…")
-                    .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.5))
-                    .padding(.top, 8)
-                Spacer()
-            } else if let tip = store.appsTip {
-                Spacer()
-                Text(tip)
-                    .font(.system(size: 13))
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.white.opacity(0.55))
-                    .padding(.horizontal, 36)
-                Spacer()
-            } else if store.apps.isEmpty {
-                Spacer()
-                Text("这里会列出设备上真实安装的应用\n图标直接取自设备本机")
-                    .font(.system(size: 13))
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.white.opacity(0.4))
-                Spacer()
-            } else {
-                ScrollView {
-                    LazyVGrid(columns: columns, spacing: 14) {
-                        ForEach(store.apps) { app in
-                            AppTile(app: app, image: store.icons[app.pkg]) {
-                                store.launch(app)
+            Text(store.appsSubtitle)
+                .font(.system(size: 11))
+                .foregroundColor(theme.faint)
+
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if let tip = store.appsTip {
+                        Text(tip)
+                            .font(.system(size: 13))
+                            .lineSpacing(3)
+                            .foregroundColor(Color(hex: 0xFFC98A))
+                            .padding(.top, 24)
+                            .padding(.horizontal, 4)
+                    } else if store.appsLoading {
+                        Text("正在读取\(store.typeWord)上的应用…")
+                            .font(.system(size: 13))
+                            .foregroundColor(Color(hex: 0x9AA6BB).blended(with: theme.font))
+                            .padding(.top, 18)
+                            .padding(.horizontal, 4)
+                    } else if store.apps.isEmpty {
+                        Text("这里会列出\(store.typeWord)上真实安装的应用\n图标直接取自对方本机")
+                            .font(.system(size: 13))
+                            .lineSpacing(3)
+                            .foregroundColor(theme.faint)
+                            .padding(.top, 26)
+                            .padding(.horizontal, 4)
+                    } else {
+                        LazyVGrid(columns: columns, spacing: 10) {
+                            ForEach(store.apps) { app in
+                                AppTile(app: app, image: store.icons[app.pkg]) {
+                                    store.launch(app)
+                                }
                             }
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 6)
                 }
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
         }
-        .onAppear { store.loadApps() }
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 }
 
@@ -330,406 +363,802 @@ struct AppTile: View {
     let image: UIImage?
     let action: () -> Void
 
+    private static let palette: [Color] = [
+        Color(hex: 0x5B8DEF), Color(hex: 0xEF6C6C), Color(hex: 0x39B54A),
+        Color(hex: 0xF09A3E), Color(hex: 0x8E6CEF), Color(hex: 0x29B6C6),
+    ]
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 16)
-                        .fill(.ultraThinMaterial)
-                    if let image = image {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .padding(8)
-                    } else {
+            VStack(spacing: 8) {
+                if let image = image {
+                    Image(uiImage: image)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: 46, height: 46)
+                } else {
+                    ZStack {
+                        Circle().fill(Self.palette[abs(app.label.hashValue) % Self.palette.count])
                         Text(String(app.label.prefix(1)))
                             .font(.system(size: 20, weight: .bold))
-                            .foregroundColor(.white.opacity(0.6))
+                            .foregroundColor(.white)
                     }
+                    .frame(width: 46, height: 46)
                 }
-                .frame(width: 66, height: 66)
-                .overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.white.opacity(0.1), lineWidth: 0.8))
 
                 Text(app.label)
-                    .font(.system(size: 10))
-                    .foregroundColor(.white.opacity(0.7))
-                    .lineLimit(1)
+                    .font(.system(size: 12))
+                    .foregroundColor(Color(hex: 0xDCE6F8))
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
+                    .frame(maxWidth: .infinity)
             }
+            .padding(.horizontal, 6)
+            .padding(.top, 14)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity)
+            .background(AppTileBackground())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SoftPress())
     }
 }
 
 // MARK: - 第 3 页：设备
 
 struct DevicesPage: View {
+    @EnvironmentObject var theme: AppTheme
     @ObservedObject var store: TVStore
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                HStack(spacing: 10) {
-                    Button {
-                        store.scanDevices()
-                    } label: {
-                        Label(store.scanning ? "扫描中…" : "扫描局域网", systemImage: "antenna.radiowaves.left.and.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 12)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(store.scanning)
-
-                    Button {
-                        store.showManual = true
-                    } label: {
-                        Label("手填 IP", systemImage: "keyboard")
-                            .font(.system(size: 13, weight: .semibold))
-                            .padding(.vertical, 12)
-                            .padding(.horizontal, 14)
-                            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    .buttonStyle(.plain)
-                }
-                .padding(.horizontal, 16)
-
-                if !store.scanText.isEmpty {
-                    Text(store.scanText)
-                        .font(.system(size: 11))
-                        .foregroundColor(.white.opacity(0.45))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 20)
-                }
-
-                ForEach(store.devices) { device in
-                    DeviceRow(device: device, selected: store.selected?.ip == device.ip) {
-                        store.select(device)
-                    }
-                    .padding(.horizontal, 16)
-                }
-
-                if store.devices.isEmpty && !store.scanning {
-                    Text("还没发现设备\n确认电视和手机在同一 Wi-Fi，然后点扫描")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("局域网设备")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(theme.font)
+                Spacer()
+                Button {
+                    store.scanDevices()
+                } label: {
+                    Text(store.scanning ? "搜索中…" : "重新搜索")
                         .font(.system(size: 13))
-                        .multilineTextAlignment(.center)
-                        .foregroundColor(.white.opacity(0.4))
-                        .padding(.top, 30)
+                        .foregroundColor(theme.text)
+                        .padding(.horizontal, 16)
+                        .frame(height: 36)
+                        .background(LightPill())
                 }
+                .buttonStyle(SoftPress())
+                .disabled(store.scanning)
+            }
 
-                if let device = store.selected {
-                    VStack(spacing: 10) {
-                        Text("「\(device.title)」的控制")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundColor(.white.opacity(0.5))
-                        HStack(spacing: 12) {
-                            powerButton("关机", "power", danger: true) { store.power("shutdown") }
-                            powerButton("重启", "arrow.triangle.2.circlepath", danger: false) { store.power("reboot") }
-                        }
+            Text(store.scanText)
+                .font(.system(size: 11))
+                .foregroundColor(theme.faint)
+
+            ScrollView(showsIndicators: false) {
+                LazyVStack(spacing: 10) {
+                    ForEach(store.devices) { device in
+                        DeviceCard(store: store, device: device)
                     }
-                    .padding(.top, 16)
-                    .padding(.horizontal, 16)
-                }
-            }
-            .padding(.top, 4)
-            .padding(.bottom, 20)
-        }
-        .sheet(isPresented: $store.showManual) {
-            ManualIPSheet(store: store)
-        }
-    }
 
-    private func powerButton(_ title: String, _ icon: String, danger: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                Text(title)
+                    if store.devices.isEmpty && !store.scanning {
+                        Text("没搜到设备：确认手机和其它设备连的是同一个 Wi-Fi")
+                            .font(.system(size: 13))
+                            .foregroundColor(theme.faint)
+                            .padding(.top, 30)
+                    }
+                }
+                .padding(.top, 4)
+                .padding(.bottom, 24)
             }
-            .font(.system(size: 13, weight: .semibold))
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            .foregroundColor(danger ? Color(red: 1, green: 0.45, blue: 0.45) : .white.opacity(0.85))
         }
-        .buttonStyle(.plain)
+        .padding(.horizontal, 16)
+        .padding(.top, 4)
     }
 }
 
-struct DeviceRow: View {
+struct DeviceCard: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
     let device: LanDevice
-    let selected: Bool
+
+    private var isSelected: Bool { store.selected?.ip == device.ip }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: device.typeIcon)
+                    .font(.system(size: 19, weight: .regular))
+                    .foregroundColor(theme.text)
+                    .padding(.top, 2)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.displayName(device))
+                        .font(.system(size: 16, weight: .bold))
+                        .foregroundColor(device.online ? theme.font : theme.faint)
+                    Text(device.typeLabel + " · IP " + device.ip
+                         + (device.port > 0 ? ":" + String(device.port) : "")
+                         + (device.online ? "" : "  ·  离线"))
+                        .font(.system(size: 11))
+                        .foregroundColor(theme.faint)
+                    Text("MAC " + device.macText)
+                        .font(.system(size: 11))
+                        .foregroundColor(theme.faint)
+                        .padding(.top, 2)
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if device.online {
+                        store.select(device)
+                    } else {
+                        store.toastNow(store.displayName(device) + " 现在不在线")
+                    }
+                }
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+
+            TimelineView(.periodic(from: .now, by: 1)) { _ in
+                HStack(spacing: 10) {
+                    SmallPill(title: "改名") { store.openRename(device) }
+                    SmallPill(title: "重启") { store.power(device, action: "reboot") }
+                    SmallPill(title: "关机", danger: true) { store.power(device, action: "shutdown") }
+                    TimerPill(store: store, device: device)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 10)
+                .padding(.bottom, 14)
+            }
+        }
+        .background(GlassPanel())
+        .overlay(
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .strokeBorder(glassW(isSelected ? 0.38 : 0), lineWidth: 1)
+        )
+        .contentShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+    }
+}
+
+struct SmallPill: View {
+    @EnvironmentObject var theme: AppTheme
+    let title: String
+    var danger: Bool = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                ZStack {
-                    Circle().fill(.ultraThinMaterial)
-                    Image(systemName: device.typeIcon)
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundColor(.white.opacity(0.85))
-                }
-                .frame(width: 40, height: 40)
-
-                VStack(alignment: .leading, spacing: 3) {
-                    HStack(spacing: 6) {
-                        Text(device.title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundColor(.white.opacity(0.92))
-                        Text(device.typeLabel)
-                            .font(.system(size: 9, weight: .medium))
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.white.opacity(0.1), in: Capsule())
-                            .foregroundColor(.white.opacity(0.6))
-                    }
-                    Text("\(device.ip)\(device.mac.isEmpty ? "" : "   \(device.mac)")")
-                        .font(.system(size: 11, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.45))
-                    if !device.ports.isEmpty {
-                        Text("端口 " + device.ports.map { String($0) }.joined(separator: "/"))
-                            .font(.system(size: 10))
-                            .foregroundColor(.white.opacity(0.35))
-                    }
-                }
-                Spacer()
-                Image(systemName: selected ? "checkmark.circle.fill" : "chevron.right")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundColor(selected ? .green : .white.opacity(0.3))
-            }
-            .padding(12)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.white.opacity(selected ? 0.25 : 0.08), lineWidth: 1))
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(danger ? Color(hex: 0xFFB4B4) : theme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(danger ? AnyView(DangerPill()) : AnyView(LightPill()))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(SoftPress())
     }
 }
 
-struct ManualIPSheet: View {
+struct TimerPill: View {
     @ObservedObject var store: TVStore
-    @Environment(\.dismiss) private var dismiss
+    let device: LanDevice
 
     var body: some View {
-        VStack(spacing: 16) {
-            Text("手动指定设备 IP")
-                .font(.system(size: 18, weight: .semibold))
-            TextField("192.168.1.10", text: $store.manualIP)
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.center)
-                .font(.system(size: 20, design: .monospaced))
-                .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-            Button {
-                store.selectManual()
-                dismiss()
-            } label: {
-                Text("用这台")
-                    .font(.system(size: 15, weight: .bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 13)
-                    .background(LinearGradient(colors: [.blue, .purple], startPoint: .leading, endPoint: .trailing),
-                                in: RoundedRectangle(cornerRadius: 14))
-            }
-            .tint(.white)
+        let at = store.fireDate(for: device)
+        let active = at != nil && at! > Date()
+        let label = active ? "取消定时" : "定时"
+        Button {
+            store.openTimer(device)
+        } label: {
+            Text(label)
+                .font(.system(size: 13))
+                .foregroundColor(active ? Color(hex: 0xFFD9A3) : Color(hex: 0xDCE6F8))
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(LightPill())
+                .opacity(device.online ? 1 : 0.35)
         }
-        .padding(20)
-        .presentationDetents([.height(260)])
+        .buttonStyle(SoftPress())
     }
 }
 
 // MARK: - 第 4 页：设置
 
 struct SettingsPage: View {
+    @EnvironmentObject var theme: AppTheme
     @ObservedObject var store: TVStore
-    @Binding var showLogs: Bool
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 10) {
-                if let device = store.selected {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(device.title)
-                            .font(.system(size: 16, weight: .semibold))
-                        Text("\(device.ip)\(device.mac.isEmpty ? "" : "  ·  \(device.mac)")")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.45))
-                        if let info = store.info, info.ok {
-                            Text("助手 v\(info.ver)  ·  overlay=\(info.overlay ? "已授权" : "未授权")")
-                                .font(.system(size: 11))
-                                .foregroundColor(.white.opacity(0.45))
-                        }
-                        if !store.deviceModel.isEmpty {
-                            Text(store.deviceModel)
-                                .font(.system(size: 11))
-                                .foregroundColor(.white.opacity(0.45))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-                    .padding(.horizontal, 16)
-                }
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("设置")
+                    .font(.system(size: 20, weight: .bold))
+                    .foregroundColor(theme.font)
 
-                SettingRow(title: "按键声音", value: store.soundOn ? "开" : "关") {
-                    store.toggleSound()
+                VStack(spacing: 0) {
+                    soundRow
+                    separator
+                    valueRow("页面背景", value: theme.bgSummary) { store.openBackground() }
+                    separator
+                    valueRow("字体颜色", value: theme.fontSummary) { store.openFont() }
+                    separator
+                    valueRow("查看日志", value: "") { store.openLogs() }
+                    separator
+                    valueRow("设备信息", value: "重新配对") { store.openInfo() }
+                    separator
+                    valueRow("关于", value: "v2.6") { store.openAbout() }
                 }
-                SettingRow(title: "刷新设备名片", value: "读取 /ping") {
-                    store.refreshInfo()
-                }
-                SettingRow(title: "诊断日志", value: "\(store.logs.count) 行") {
-                    showLogs = true
-                }
-                SettingRow(title: "关机（断电）", value: "→", danger: true) {
-                    store.power("shutdown")
-                }
+                .background(GlassPanel())
 
-                Text("电视遥控器 v0.2 · 协议同 Android 版（6467 配对 / 6466 遥控 / 8765 助手 / 8767 发现）")
-                    .font(.system(size: 10))
-                    .multilineTextAlignment(.center)
-                    .foregroundColor(.white.opacity(0.3))
-                    .padding(.top, 18)
-                    .padding(.horizontal, 24)
-            }
-            .padding(.top, 6)
-            .padding(.bottom, 20)
-        }
-    }
-}
-
-struct SettingRow: View {
-    let title: String
-    let value: String
-    var danger: Bool = false
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack {
-                Text(title)
-                    .font(.system(size: 14, weight: .medium))
-                    .foregroundColor(danger ? Color(red: 1, green: 0.45, blue: 0.45) : .white.opacity(0.9))
-                Spacer()
-                Text(value)
+                Text("电源")
                     .font(.system(size: 12))
-                    .foregroundColor(.white.opacity(0.4))
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundColor(.white.opacity(0.25))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-            .padding(.horizontal, 16)
-        }
-        .buttonStyle(.plain)
-    }
-}
+                    .foregroundColor(theme.faint)
+                    .padding(.top, 4)
 
-// MARK: - 弹窗
-
-struct CodeSheet: View {
-    @ObservedObject var store: TVStore
-
-    var body: some View {
-        VStack(spacing: 16) {
-            Text("输入电视上的配对码")
-                .font(.system(size: 19, weight: .semibold))
-            Text("电视屏幕会显示 6 位十六进制码，例如 A1B2C3")
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-                .multilineTextAlignment(.center)
-            TextField("A1B2C3", text: $store.codeInput)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-                .multilineTextAlignment(.center)
-                .font(.system(size: 28, weight: .bold, design: .monospaced))
-                .padding(14)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14))
-            HStack(spacing: 10) {
-                Button("取消") { store.cancelPairing() }
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .tint(.white)
-                Button("提交") { store.submitCode() }
-                    .font(.system(size: 14, weight: .bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(LinearGradient(colors: [.blue, .purple], startPoint: .leading, endPoint: .trailing),
-                                in: RoundedRectangle(cornerRadius: 12))
-                    .tint(.white)
-            }
-        }
-        .padding(20)
-        .presentationDetents([.height(310)])
-    }
-}
-
-struct TextSheet: View {
-    @ObservedObject var store: TVStore
-
-    var body: some View {
-        VStack(spacing: 14) {
-            Text("文字输入")
-                .font(.system(size: 18, weight: .semibold))
-            Text("内容会直接送进电视的输入框")
-                .font(.system(size: 12))
-                .foregroundColor(.secondary)
-            TextField("要输入到电视的文字", text: $store.textInput)
-                .padding(13)
-                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-            HStack(spacing: 10) {
-                Button("取消") { store.textPrompt = false }
-                    .font(.system(size: 14, weight: .medium))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 12))
-                    .tint(.white)
-                Button("发送") { store.sendText() }
-                    .font(.system(size: 14, weight: .bold))
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
-                    .background(LinearGradient(colors: [.blue, .purple], startPoint: .leading, endPoint: .trailing),
-                                in: RoundedRectangle(cornerRadius: 12))
-                    .tint(.white)
-            }
-        }
-        .padding(20)
-        .presentationDetents([.height(250)])
-    }
-}
-
-struct LogSheet: View {
-    @ObservedObject var store: TVStore
-    @Environment(\.dismiss) private var dismiss
-    @State private var copied = false
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                Text(store.logText)
-                    .font(.system(size: 10.5, design: .monospaced))
-                    .foregroundColor(.white.opacity(0.8))
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-                    .textSelection(.enabled)
-            }
-            .background(Color.black)
-            .navigationTitle("诊断日志")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .navigationBarLeading) {
-                    Button("关闭") { dismiss() }
+                Button {
+                    store.openShutdownConfirm()
+                } label: {
+                    Text("关机")
+                        .font(.system(size: 15))
+                        .foregroundColor(Color(hex: 0xFFB4B4))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 54)
+                        .background(DangerPill())
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    Button(copied ? "已复制" : "复制全部") {
-                        UIPasteboard.general.string = store.logText
-                        copied = true
+                .buttonStyle(SoftPress())
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .padding(.bottom, 26)
+        }
+    }
+
+    private var separator: some View {
+        Rectangle()
+            .fill(glassW(0.06))
+            .frame(height: 1)
+            .padding(.leading, 16)
+    }
+
+    private var soundRow: some View {
+        HStack {
+            Text("按键声音")
+                .font(.system(size: 15))
+                .foregroundColor(theme.text)
+            Spacer()
+            Button {
+                store.toggleSound()
+            } label: {
+                Text(store.soundOn ? "开" : "关")
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundColor(store.soundOn ? .white : Color(hex: 0x9BA7BC))
+                    .frame(width: 62, height: 34)
+                    .background(store.soundOn ? AnyView(DarkPill()) : AnyView(LightPill()))
+            }
+            .buttonStyle(SoftPress())
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 56)
+    }
+
+    private func valueRow(_ title: String, value: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                Text(title)
+                    .font(.system(size: 15))
+                    .foregroundColor(theme.text)
+                Spacer(minLength: 8)
+                if !value.isEmpty {
+                    Text(value)
+                        .font(.system(size: 14))
+                        .foregroundColor(theme.faint)
+                        .lineLimit(1)
+                }
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(Color(hex: 0x8E9AB0))
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 56)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(SoftPress())
+    }
+}
+
+// MARK: - 弹窗层
+
+struct DialogLayer: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        ZStack {
+            if let kind = store.dialog {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .onTapGesture { store.closeDialog() }
+
+                ScrollView(showsIndicators: false) {
+                    dialogBody(kind)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 34)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.18), value: store.dialog)
+    }
+
+    @ViewBuilder
+    private func dialogBody(_ kind: PanelDialog) -> some View {
+        switch kind {
+        case .pair: PairDialog(store: store)
+        case .text: TextDialog(store: store)
+        case .info: InfoDialog(store: store)
+        case .about: AboutDialog(store: store)
+        case .logs: LogsDialog(store: store)
+        case .background: BackgroundDialog(store: store)
+        case .font: FontDialog(store: store)
+        case .shutdown: ShutdownDialog(store: store)
+        case .rename: RenameDialog(store: store)
+        case .timer: TimerDialog(store: store)
+        case .picker: PickerDialog(store: store)
+        }
+    }
+}
+
+// 连接设备
+struct PickerDialog: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "连接设备")
+
+            Text(store.selected == nil
+                 ? "还没连设备 · 下面选一台，或手动输入 IP"
+                 : (store.tvOnline ? "已连接：" : "未连接：") + store.deviceName + "（" + (store.selected?.ip ?? "") + "）")
+                .font(.system(size: 12))
+                .foregroundColor(theme.sub)
+                .padding(.top, 8)
+                .padding(.bottom, 10)
+
+            if store.manualMode {
+                GlassInput(placeholder: "例如 192.168.31.177", text: $store.manualIP, keyboard: .decimalPad, mono: true, center: true)
+            } else {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 8) {
+                        ForEach(store.devices) { device in
+                            pickerRow(device)
+                        }
+                        if store.devices.isEmpty {
+                            Text(store.scanning ? "正在扫描同一个 Wi-Fi 下的设备…" : "没扫到设备：确认对方开着，手机和它在一个 Wi-Fi")
+                                .font(.system(size: 12))
+                                .foregroundColor(theme.sub)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 6)
+                        }
                     }
                 }
+                .frame(maxHeight: 320)
+            }
+
+            DialogButtons(items: buttons)
+        }
+    }
+
+    private var buttons: [DialogButtons.Item] {
+        if store.manualMode {
+            return [
+                .init(title: "取消", action: { store.manualMode = false }),
+                .init(title: "连接", primary: true, action: { store.selectManual() }),
+            ]
+        }
+        return [
+            .init(title: "手动输入 IP", action: { store.manualMode = true }),
+            .init(title: "重新扫描", action: { store.scanDevices() }),
+            .init(title: "关闭", primary: true, action: { store.closeDialog() }),
+        ]
+    }
+
+    private func pickerRow(_ device: LanDevice) -> some View {
+        let live = store.selected?.ip == device.ip && (device.online || store.tvOnline)
+        return Button {
+            if !device.online {
+                store.toastNow(store.displayName(device) + " 现在不在线")
+                return
+            }
+            store.select(device)
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: device.typeIcon)
+                    .font(.system(size: 17))
+                    .foregroundColor(theme.text)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(store.displayName(device))
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundColor(Color(hex: 0xF7F9FF))
+                    Text(device.typeLabel + " · " + device.ip)
+                        .font(.system(size: 11))
+                        .foregroundColor(Color(hex: 0x8E9AB0))
+                }
+                Spacer(minLength: 4)
+                Text(live ? "已连接" : (device.online ? "连接" : "离线"))
+                    .font(.system(size: 12))
+                    .foregroundColor(live ? Color(hex: 0x8FE3C9) : (device.online ? Color(hex: 0xDCE6F8) : Color(hex: 0x8A93A6)))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(LightPill())
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(GlassPanel())
+        }
+        .buttonStyle(SoftPress())
+    }
+}
+
+struct PairDialog: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "输入电视上的配对码")
+            DialogMessage(text: "电视屏幕会显示 6 位十六进制码，例如 A1B2C3")
+            GlassInput(placeholder: "A1B2C3", text: $store.codeInput, mono: true, center: true)
+                .padding(.top, 12)
+            DialogButtons(items: [
+                .init(title: "取消", action: { store.cancelPairing() }),
+                .init(title: "提交", primary: true, action: { store.submitCode() }),
+            ])
+        }
+    }
+}
+
+struct TextDialog: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "文字输入")
+            DialogMessage(text: "内容会直接送进电视的输入框")
+            GlassInput(placeholder: "要输入到电视的文字", text: $store.textInput)
+                .padding(.top, 12)
+            DialogButtons(items: [
+                .init(title: "取消", action: { store.closeDialog() }),
+                .init(title: "发送", primary: true, action: { store.sendText() }),
+            ])
+        }
+    }
+}
+
+struct InfoDialog: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "设备信息")
+            DialogMessage(text: store.infoText)
+            DialogButtons(items: [
+                .init(title: "改名", action: {
+                    if let device = store.selected { store.openRename(device) }
+                }),
+                .init(title: "重新配对", action: { store.repaire() }),
+                .init(title: "重新连接", primary: true, action: {
+                    store.closeDialog()
+                    store.reconnect()
+                }),
+            ])
+        }
+    }
+}
+
+struct AboutDialog: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "关于")
+            DialogMessage(text: store.aboutText)
+            DialogButtons(items: [
+                .init(title: "复制信息", action: {
+                    UIPasteboard.general.string = store.aboutText
+                    store.toastNow("已复制版本信息")
+                }),
+                .init(title: "关闭", primary: true, action: { store.closeDialog() }),
+            ])
+        }
+    }
+}
+
+struct LogsDialog: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "诊断日志 v2.6")
+            DialogMessage(text: "最近 \(min(store.logs.count, 400)) 条事件，可复制或分享")
+
+            ScrollView(showsIndicators: true) {
+                Text(store.logText.isEmpty ? "暂无日志" : store.logText)
+                    .font(.system(size: 10, design: .monospaced))
+                    .foregroundColor(Color(hex: 0xB6C1D4))
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+                    .padding(4)
+            }
+            .frame(height: 300)
+            .padding(.top, 12)
+
+            DialogButtons(items: [
+                .init(title: "复制全部", action: {
+                    UIPasteboard.general.string = store.logText
+                    store.toastNow("日志已复制")
+                }),
+                .init(title: "重连", action: {
+                    store.closeDialog()
+                    store.reconnect()
+                }),
+                .init(title: "关闭", primary: true, action: { store.closeDialog() }),
+            ])
+        }
+    }
+}
+
+struct ShutdownDialog: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "关机")
+            DialogMessage(text: "会给「\(store.deviceName)」发关机指令。")
+            DialogButtons(items: [
+                .init(title: "取消", action: { store.closeDialog() }),
+                .init(title: "关机", primary: true, action: { store.shutdownSelected() }),
+            ])
+        }
+    }
+}
+
+struct RenameDialog: View {
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "修改设备名字")
+            DialogMessage(text: (store.renameTarget?.mac.isEmpty == false)
+                          ? "名字绑定 MAC：这台设备以后换了 IP，名字还是这个。"
+                          : "这台设备没报 MAC，只能先按 IP 记住（换 IP 名字会丢）。")
+            GlassInput(placeholder: "给这台设备起个名字，比如 客厅电视", text: $store.renameText)
+                .padding(.top, 12)
+            DialogButtons(items: [
+                .init(title: "恢复默认", action: { store.resetName() }),
+                .init(title: "取消", action: { store.closeDialog() }),
+                .init(title: "保存", primary: true, action: { store.saveRename() }),
+            ])
+        }
+    }
+}
+
+struct BackgroundDialog: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "页面背景")
+
+            HStack(spacing: 10) {
+                modePill("纯色", selected: theme.mode == .solid) {
+                    theme.setMode(.solid)
+                }
+                modePill("渐变", selected: theme.mode == .gradient) {
+                    theme.setMode(.gradient)
+                }
+                Spacer()
+            }
+            .padding(.top, 12)
+
+            sectionLabel(theme.mode == .gradient ? "上边颜色" : "背景颜色（默认纯黑）")
+            swatches(AppTheme.bgPalette, current: theme.bg1Raw) { theme.setBg1($0) }
+
+            if theme.mode == .gradient {
+                sectionLabel("下边颜色")
+                swatches(AppTheme.bgPalette, current: theme.bg2Raw) { theme.setBg2($0) }
+            }
+
+            DialogButtons(items: [
+                .init(title: "完成", primary: true, action: { store.closeDialog() }),
+            ])
+        }
+    }
+
+    private func modePill(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(selected ? .white : Color(hex: 0x9BA7BC))
+                .frame(width: 84, height: 38)
+                .background(selected ? AnyView(DarkPill()) : AnyView(LightPill()))
+        }
+        .buttonStyle(SoftPress())
+    }
+
+    private func sectionLabel(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 12))
+            .foregroundColor(Color(hex: 0x8E9AB0))
+            .padding(.top, 14)
+            .padding(.bottom, 10)
+    }
+
+    private func swatches(_ colors: [UInt32], current: UInt32, onPick: @escaping (UInt32) -> Void) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 10), count: 6), spacing: 10) {
+            ForEach(colors, id: \.self) { color in
+                Button { onPick(color) } label: {
+                    Circle()
+                        .fill(Color(hex: color))
+                        .frame(width: 38, height: 38)
+                        .overlay(Circle().strokeBorder(ringColor(color, selected: color == current),
+                                                       lineWidth: color == current ? 3 : 1))
+                }
+                .buttonStyle(SoftPress())
             }
         }
-        .preferredColorScheme(.dark)
+    }
+
+    private func ringColor(_ color: UInt32, selected: Bool) -> Color {
+        let r = Double((color >> 16) & 0xFF) / 255
+        let g = Double((color >> 8) & 0xFF) / 255
+        let b = Double(color & 0xFF) / 255
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b
+        if selected { return luma > 0.62 ? Color(hex: 0x3D6BFF) : .white }
+        return .white.opacity(luma > 0.62 ? 0.40 : 0.20)
+    }
+}
+
+struct FontDialog: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "字体颜色")
+
+            Text("示例文字 Aa 123  遥控器 · 应用 · 设备")
+                .font(.system(size: 15))
+                .foregroundColor(theme.font)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 10), count: 6), spacing: 10) {
+                ForEach(AppTheme.fontPalette, id: \.self) { color in
+                    Button { theme.setFont(color) } label: {
+                        Circle()
+                            .fill(Color(hex: color))
+                            .frame(width: 38, height: 38)
+                            .overlay(Circle().strokeBorder(ring(color, selected: color == theme.fontRaw),
+                                                           lineWidth: color == theme.fontRaw ? 3 : 1))
+                    }
+                    .buttonStyle(SoftPress())
+                }
+            }
+
+            DialogButtons(items: [
+                .init(title: "完成", primary: true, action: { theme.objectWillChange.send() }),
+            ])
+        }
+    }
+
+    private func ring(_ color: UInt32, selected: Bool) -> Color {
+        let r = Double((color >> 16) & 0xFF) / 255
+        let g = Double((color >> 8) & 0xFF) / 255
+        let b = Double(color & 0xFF) / 255
+        let luma = 0.299 * r + 0.587 * g + 0.114 * b
+        if selected { return luma > 0.62 ? Color(hex: 0x3D6BFF) : .white }
+        return .white.opacity(luma > 0.62 ? 0.40 : 0.20)
+    }
+}
+
+struct TimerDialog: View {
+    @EnvironmentObject var theme: AppTheme
+    @ObservedObject var store: TVStore
+    @State private var progress: Double = 37
+
+    private var device: LanDevice? { store.timerDevice }
+    private var minutes: Int { Self.minutesOf(progress) }
+
+    var body: some View {
+        GlassDialogBox {
+            DialogTitle(text: "定时关机 · " + (device.map { store.displayName($0) } ?? "设备"))
+
+            if let device = device, let at = store.fireDate(for: device), at > Date() {
+                DialogMessage(text: "已经定在 " + TVStore.hhmm(at) + " 关机")
+            } else {
+                DialogMessage(text: "到点自动给这台设备断电关机")
+            }
+
+            VStack(spacing: 8) {
+                HStack(spacing: 8) {
+                    preset(15, "15 分钟")
+                    preset(30, "30 分钟")
+                }
+                HStack(spacing: 8) {
+                    preset(60, "1 小时")
+                    preset(120, "2 小时")
+                }
+            }
+            .padding(.top, 14)
+
+            HStack {
+                Text("自定义")
+                    .font(.system(size: 13))
+                    .foregroundColor(Color(hex: 0xAFBACD))
+                Spacer()
+                Text(Self.label(minutes))
+                    .font(.system(size: 15))
+                    .foregroundColor(Color(hex: 0xEAF1FF))
+            }
+            .padding(.top, 16)
+
+            Slider(value: $progress, in: 0...100)
+                .tint(Color(hex: 0x8FB4FF))
+                .padding(.top, 4)
+
+            Text("约 " + TVStore.hhmm(Date().addingTimeInterval(Double(minutes) * 60)) + " 关机")
+                .font(.system(size: 12))
+                .foregroundColor(theme.faint)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+            if let device = device, let at = store.fireDate(for: device), at > Date() {
+                Button {
+                    store.cancelTimer(device)
+                } label: {
+                    Text("取消定时")
+                        .font(.system(size: 13))
+                        .foregroundColor(Color(hex: 0xFFB4B4))
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                        .background(DangerPill())
+                }
+                .buttonStyle(SoftPress())
+                .padding(.top, 12)
+            }
+
+            DialogButtons(items: [
+                .init(title: "关闭", primary: true, action: { store.closeDialog() }),
+            ])
+        }
+    }
+
+    private func preset(_ value: Int, _ title: String) -> some View {
+        Button {
+            if let device = device { store.scheduleShutdown(device, minutes: value) }
+        } label: {
+            Text(title)
+                .font(.system(size: 13))
+                .foregroundColor(theme.text)
+                .frame(maxWidth: .infinity)
+                .frame(height: 42)
+                .background(LightPill())
+        }
+        .buttonStyle(SoftPress())
+    }
+
+    /// 5 分钟起步，指数增长到 12 小时（同安卓 customMinutesOf）
+    static func minutesOf(_ progress: Double) -> Int {
+        let value = 5 * pow(144.0, max(0, min(100, progress)) / 100.0)
+        var rounded = Int(value.rounded())
+        if rounded > 60 { rounded = Int((Double(rounded) / 5.0).rounded()) * 5 }
+        return min(720, max(5, rounded))
+    }
+
+    static func label(_ minutes: Int) -> String {
+        if minutes < 60 { return "\(minutes) 分钟" }
+        if minutes % 60 == 0 { return "\(minutes / 60) 小时" }
+        return "\(minutes / 60) 小时 \(minutes % 60) 分"
     }
 }
