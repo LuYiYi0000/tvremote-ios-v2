@@ -1,0 +1,15 @@
+name: probe
+on: workflow_dispatch:
+jobs:
+  ubu:
+    runs-on: ubuntu-latest
+    steps:
+      - run: uname -a
+  mac13:
+    runs-on: macos-13
+    steps:
+      - run: xcodebuild -version
+  maclatest:
+    runs-on: macos-latest
+    steps:
+      - run: xcodebuild -version
