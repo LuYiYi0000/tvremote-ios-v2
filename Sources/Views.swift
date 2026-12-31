@@ -12,6 +12,7 @@ enum Key {
 
 @MainActor
 struct RootView: View {
+    @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = TVStore()
     @StateObject private var theme = AppTheme()
     @Namespace private var navSpace
@@ -47,6 +48,9 @@ struct RootView: View {
         .environmentObject(theme)
         .preferredColorScheme(.dark)
         .onAppear { store.bootstrap() }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .background { Diag.endSession() }
+        }
     }
 
     // 顶栏：左「遥控器 + 设备名」，右状态胶囊（点开选设备）
@@ -588,6 +592,8 @@ struct SettingsPage: View {
                     valueRow("字体颜色", value: theme.fontSummary) { store.openFont() }
                     separator
                     valueRow("查看日志", value: "") { store.openLogs() }
+                    separator
+                    valueRow("导出日志", value: "文件 App") { store.exportLogs() }
                     separator
                     valueRow("设备信息", value: "重新配对") { store.openInfo() }
                     separator
