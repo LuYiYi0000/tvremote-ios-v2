@@ -463,6 +463,13 @@ struct DeviceCard: View {
 
     private var isSelected: Bool { store.selected?.ip == device.ip }
 
+    private var addrText: String {
+        var out = device.typeLabel + " · IP " + device.ip
+        if device.port > 0 { out += ":" + String(device.port) }
+        if !device.online { out += "  ·  离线" }
+        return out
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
@@ -475,9 +482,7 @@ struct DeviceCard: View {
                     Text(store.displayName(device))
                         .font(.system(size: 16, weight: .bold))
                         .foregroundColor(device.online ? theme.font : theme.faint)
-                    Text(device.typeLabel + " · IP " + device.ip
-                         + (device.port > 0 ? ":" + String(device.port) : "")
-                         + (device.online ? "" : "  ·  离线"))
+                    Text(addrText)
                         .font(.system(size: 11))
                         .foregroundColor(theme.faint)
                     Text("MAC " + device.macText)
@@ -713,13 +718,17 @@ struct PickerDialog: View {
     @EnvironmentObject var theme: AppTheme
     @ObservedObject var store: TVStore
 
+    private var statusText: String {
+        guard let sel = store.selected else { return "还没连设备 · 下面选一台，或手动输入 IP" }
+        let head = store.tvOnline ? "已连接：" : "未连接："
+        return head + store.deviceName + "（" + sel.ip + "）"
+    }
+
     var body: some View {
         GlassDialogBox {
             DialogTitle(text: "连接设备")
 
-            Text(store.selected == nil
-                 ? "还没连设备 · 下面选一台，或手动输入 IP"
-                 : (store.tvOnline ? "已连接：" : "未连接：") + store.deviceName + "（" + (store.selected?.ip ?? "") + "）")
+            Text(statusText)
                 .font(.system(size: 12))
                 .foregroundColor(theme.sub)
                 .padding(.top, 8)
