@@ -87,31 +87,75 @@ enum Discovery {
         return error == 0
     }
 
-    /// 扫 /24 网段，返回 ip -> 开放端口
-    static func scanPorts(timeout: Double = 0.30) -> [String: [Int]] {
+    /// 扫 /24 网段，返回 ip -> 开放端口（单线程 poll，不开子线程、不用信号量）
+    static func scanPorts(timeout: Double = 0.35) -> [String: [Int]] {
         let hosts = candidates()
         guard !hosts.isEmpty else { return [:] }
-        var found: [String: [Int]] = [:]
-        let lock = NSLock()
-        let semaphore = DispatchSemaphore(value: 48)
+
+        var pending: [(fd: Int32, host: String, port: UInt16)] = []
+        var result: [String: [Int]] = [:]
 
         for host in hosts {
-            semaphore.wait()
-            DispatchQueue.global(qos: .userInitiated).async {
-                var open: [Int] = []
-                for port in ports where probe(host: host.ip, port: port, timeout: timeout) {
-                    open.append(Int(port))
+            for port in ports {
+                let fd = socket(AF_INET, SOCK_STREAM, 0)
+                if fd < 0 { continue }
+                let flags = fcntl(fd, F_GETFL, 0)
+                _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+
+                var address = sockaddr_in()
+                address.sin_family = sa_family_t(AF_INET)
+                address.sin_port = in_port_t(bigEndian: port)
+                guard inet_pton(AF_INET, host.ip, &address.sin_addr) == 1 else {
+                    close(fd)
+                    continue
                 }
-                if !open.isEmpty {
-                    lock.lock()
-                    found[host.ip] = open
-                    lock.unlock()
+                let rc = withUnsafePointer(to: &address) { pointer in
+                    pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                        connect(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+                    }
                 }
-                semaphore.signal()
+                if rc == 0 {
+                    result[host.ip, default: []].append(Int(port))
+                    close(fd)
+                } else if errno == EINPROGRESS {
+                    pending.append((fd: fd, host: host.ip, port: port))
+                } else {
+                    close(fd)
+                }
             }
         }
-        // 等所有探测结束（池子里最多 48 并发，254 个地址最多几秒）
-        for _ in 0..<48 { semaphore.wait() }
-        return found
+
+        let waitMs = Int32(max(10.0, timeout * 1000))
+        let deadline = Date().addingTimeInterval(timeout + 0.3)
+
+        while !pending.isEmpty && Date() < deadline {
+            var pollfds = pending.map { pollfd(fd: $0.fd, events: Int16(POLLOUT), revents: 0) }
+            let ready = pollfds.withUnsafeMutableBufferPointer { buffer in
+                poll(buffer.baseAddress, nfds_t(buffer.count), waitMs)
+            }
+            if ready <= 0 { break }
+
+            var keep: [(fd: Int32, host: String, port: UInt16)] = []
+            var index = 0
+            while index < pending.count {
+                let revents = pollfds[index].revents
+                if revents == 0 {
+                    keep.append(pending[index])
+                } else {
+                    var error: Int32 = 0
+                    var length = socklen_t(MemoryLayout<Int32>.size)
+                    getsockopt(pending[index].fd, SOL_SOCKET, SO_ERROR, &error, &length)
+                    if error == 0 {
+                        result[pending[index].host, default: []].append(Int(pending[index].port))
+                    }
+                    close(pending[index].fd)
+                }
+                index += 1
+            }
+            pending = keep
+        }
+
+        for item in pending { close(item.fd) }
+        return result
     }
 }
