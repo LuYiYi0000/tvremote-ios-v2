@@ -55,6 +55,7 @@ final class TVStore: ObservableObject {
     private var savedType: String { UserDefaults.standard.string(forKey: "lastType") ?? "tv" }
 
     init() {
+        Diag.mark("store init")
         soundOn = UserDefaults.standard.object(forKey: "sound") as? Bool ?? true
         if !savedIP.isEmpty {
             selected = LanDevice(ip: savedIP, name: savedName.isEmpty ? savedIP : savedName, type: savedType)
@@ -148,6 +149,7 @@ final class TVStore: ObservableObject {
     // MARK: - 启动
 
     func bootstrap() {
+        Diag.mark("bootstrap")
         guard let device = selected, !device.ip.isEmpty else {
             scanDevices()
             autoPickDevice()
@@ -216,7 +218,11 @@ final class TVStore: ObservableObject {
         }
         if let live = client, live.isConnected { return }
         guard !connecting else { return }
-        guard let identity = loadIdentity() else { return }
+        Diag.mark("connect " + device.ip)
+        guard let identity = loadIdentity() else {
+            Diag.mark("connect abort: no identity " + ClientCertificate.lastError)
+            return
+        }
 
         connecting = true
         statusText = "正在连接…"
@@ -414,6 +420,7 @@ final class TVStore: ObservableObject {
         scanning = true
         scanText = "正在搜索同一 Wi-Fi 下的设备…"
         log("开始扫描：UDP 8767 + 端口探测 6466/6467/8009")
+        Diag.mark("scan begin")
 
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let broadcastDevices = Lan.discover(timeout: 3.0)
@@ -421,7 +428,9 @@ final class TVStore: ObservableObject {
                 guard let self = self else { return }
                 for device in broadcastDevices { self.merge(device) }
             }
+            Diag.mark("scan broadcast done " + String(broadcastDevices.count))
             let portMap = Discovery.scanPorts()
+            Diag.mark("scan ports done " + String(portMap.count))
             DispatchQueue.main.async {
                 guard let self = self else { return }
                 for (ip, ports) in portMap {
@@ -459,6 +468,7 @@ final class TVStore: ObservableObject {
                     }
                 }
                 self.scanning = false
+                Diag.mark("scan finished devices=" + String(self.devices.count))
                 let online = self.devices.filter { $0.online }.count
                 if self.devices.isEmpty {
                     self.scanText = "没搜到设备：确认手机和其它设备连的是同一个 Wi-Fi"
