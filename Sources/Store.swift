@@ -841,6 +841,12 @@ final class TVStore: ObservableObject {
         refreshInfo()
     }
 
+    func exportLogs() {
+        let path = Diag.exportNow("导出")
+        log("已导出日志：" + path)
+        toastNow("存到「文件」App → 电视遥控器 → 导出日志")
+    }
+
     func openLogs() {
         click()
         dialog = .logs
