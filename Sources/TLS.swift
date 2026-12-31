@@ -24,7 +24,12 @@ enum ClientCertificate {
             lastError = "SecPKCS12Import 失败，OSStatus=\(status)"
             return nil
         }
-        return (identity as! SecIdentity)
+        let object = identity as AnyObject
+        guard CFGetTypeID(object) == SecIdentityGetTypeID() else {
+            lastError = "p12 里的 identity 类型不对"
+            return nil
+        }
+        return (object as! SecIdentity)
     }
 }
 
